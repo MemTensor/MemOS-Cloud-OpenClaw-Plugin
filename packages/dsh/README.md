@@ -18,60 +18,65 @@ A lifecycle bundle for [DeepSeek Harness](https://github.com/deepseek-ai/deepsee
 
 ## Install
 
-The following commands install the plugin into DeepSeek Harness's default `web` profile.
-DSH supplies the matching host SDK packages. See [Compatibility](#compatibility) for supported hosts.
+Web and Desktop use separate profiles. Install the plugin once in each app you use, then [configure your API key and user ID](#configuration). Installing into `web` leaves `desktop` unchanged.
 
-### Option A — NPM (Recommended)
+> Check [compatibility](#compatibility) before installing. The published plugin `0.1.2` excludes DSH `0.3.x` and can skip memory operations after a settings migration fails. If `@latest` still resolves to `0.1.2`, use a compatible [source build](#build-from-source) for these fixes.
 
-```powershell
-dsh plugin --profile web add @memtensor/memos-cloud-dsh-plugin@latest
+### Install through the DSH interface
+
+In Web or Desktop, open **Plugins → Add plugin**, paste the package name below, click **Install**, then check that the plugin is enabled. Restart the app if prompted.
+
+```text
+@memtensor/memos-cloud-dsh-plugin@latest
 ```
 
-If DSH is not installed globally:
+### Install with the global dsh command
 
-```powershell
-npx @deepseek-ai/dsh plugin --profile web add @memtensor/memos-cloud-dsh-plugin@latest
+#### Enable the dsh command
+
+Before running the commands below, follow the official [Desktop command registration guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md#bundled-command-runtime) to enable `dsh`.
+
+#### Web commands
+
+Run these on the machine hosting Web. Stop a running Web server with `Ctrl+C` in its terminal, then install or update the plugin and start Web.
+
+```sh
+dsh plugin --profile web add "@memtensor/memos-cloud-dsh-plugin@latest"
+dsh web
 ```
 
-### Option B — Package from Source
+To uninstall, stop Web, run the following command and restart with `dsh web`.
 
-Node.js 24.9+ is recommended for source builds. The installed plugin's runtime requirements are listed under [Compatibility](#compatibility).
+```sh
+dsh plugin --profile web remove "@memtensor/memos-cloud-dsh-plugin"
+```
 
-Run from the monorepo repository root. Install the workspace dependencies, then create the versioned `.tgz`; packaging does not add the plugin to DSH. The development SDK versions and lockfile pin a tested build baseline; the installed plugin uses the SDK supplied by its host.
+#### Desktop commands
 
-```powershell
+Launch Desktop at least once to initialize its profile, then **quit completely** before changing plugins. Use `⌘Q` on macOS or **Quit DeepSeek Harness** from the Windows system tray. Use the Desktop command registered above to install or update.
+
+```sh
+dsh plugin --profile desktop add "@memtensor/memos-cloud-dsh-plugin@latest"
+```
+
+To uninstall, quit Desktop and run the following command.
+
+```sh
+dsh plugin --profile desktop remove "@memtensor/memos-cloud-dsh-plugin"
+```
+
+Reopen Desktop after either operation. If you set `DSH_HOME`, make sure the terminal and the app use the same directory.
+
+### Build from source
+
+From the repository root, use Node.js 24.9+ and the workspace's pnpm version.
+
+```sh
 pnpm install --frozen-lockfile
 pnpm pack:dsh
-dsh plugin --profile web add ".\packages\dsh\artifacts\memtensor-memos-cloud-dsh-plugin-$(node -p "require('./packages/dsh/package.json').version").tgz"
 ```
 
-If DSH is not installed globally:
-
-```powershell
-npx @deepseek-ai/dsh plugin --profile web add ".\packages\dsh\artifacts\memtensor-memos-cloud-dsh-plugin-$(node -p "require('./packages/dsh/package.json').version").tgz"
-```
-
-The install command derives the tarball filename from `packages/dsh/package.json`, so it remains valid after a version change. `lib/` is build output; the installable package is the `.tgz` file under `artifacts/`.
-
-### Remove
-
-```powershell
-dsh plugin --profile web remove @memtensor/memos-cloud-dsh-plugin
-```
-
-If DSH is not installed globally:
-
-```powershell
-npx @deepseek-ai/dsh plugin --profile web remove @memtensor/memos-cloud-dsh-plugin
-```
-
-## Start or Restart DSH Web
-
-After installing or removing the plugin, restart DSH Web to reload the `web` profile. If it is already running, press `Ctrl+C` in its terminal, then start it again:
-
-```powershell
-npx @deepseek-ai/dsh web
-```
+The last line gives the absolute path to the versioned `.tgz` in `packages/dsh/artifacts/`. Packaging alone does not install it. Paste the path into **Add plugin** on the host machine, or replace the quoted package name in the appropriate `dsh plugin` install command above with the quoted file path. The workspace pins the build SDK. The installed plugin uses the SDK supplied by DSH.
 
 ## Configuration
 
@@ -79,7 +84,7 @@ npx @deepseek-ai/dsh web
 
 Create a MemOS API key at [MemOS Dashboard](https://memos-dashboard.openmem.net/cn/apikeys/).
 
-Create or edit **`~/.dsh/.env`** in the DSH configuration directory:
+Create or edit `.env` in `DSH_HOME`. The default path is `~/.dsh/.env` on macOS and Linux or `%USERPROFILE%\.dsh\.env` on Windows. Web and Desktop can share this file when they use the same `DSH_HOME`.
 
 ```dotenv
 MEMOS_API_KEY=mpg-your-key
@@ -88,9 +93,7 @@ MEMOS_USER_ID=your-stable-user-id
 
 Use a stable, distinct `MEMOS_USER_ID` for each user's memories. The plugin uses this same ID for both recall and add. If it is omitted, the default is `deepseek-harness-user`.
 
-DSH reads `~/.dsh/.env` by default. It also reads `.env` from the directory where you run the `dsh` command, which takes precedence.
-
-Restart DSH after changing `.env`; its environment values are loaded at startup.
+When you launch Web from a terminal, `.env` in the launch directory takes precedence over `DSH_HOME/.env`. Restart each affected app after editing environment variables. Recall defaults to the current conversation. To recall across sessions or apps, use the same account and user ID and set `recallGlobal: true` in each profile that should search across conversations. Agent and filter restrictions still apply.
 
 In a profile with credential storage enabled (such as current Web, SDK, or ACP), you can store the API key in **`~/.dsh/.credentials.yaml`** under `refs`. Add it to the existing mapping and preserve other credentials and `records`:
 
@@ -133,7 +136,7 @@ When upgrading to a host with Settings forms, the plugin migrates its section of
 
 Before removing the global section, the plugin saves a shared `memos-cloud.legacy.json` under `DSH_HOME` (default `~/.dsh`) so other profiles can migrate later. Each migrating profile keeps its own backup and records completion in `memos-cloud.migration.json`. Completing one profile keeps the shared archive; its completion marker prevents re-importing the same legacy snapshot after a restart or Settings reset.
 
-If the global section and shared archive are already gone, the plugin can recover preserved backups under `DSH_HOME/profiles`. Recovery from other profiles stops if their backups disagree. A failed migration skips this plugin's memory requests until the configuration is fixed and the host restarted. Backup files use mode `0600` on POSIX systems; protect them as credentials files because they may contain a legacy API key.
+If the global section and shared archive are gone, the plugin can recover a backup from `DSH_HOME/profiles`. Conflicting backups pause migration. **A failed or timed-out migration does not disable memory.** The plugin warns and continues with the active profile, credentials and environment. Check your current API key and user ID, especially if the user ID existed only in the legacy settings. Correct the old configuration and restart to retry. Keep the backups private because they may contain an old API key. On POSIX systems they use mode `0600`.
 
 **Configuration precedence**
 
@@ -215,15 +218,12 @@ Because the preset selects `agent_id` per Session, do not also set a fixed `agen
 
 ## Compatibility
 
-- Supported host series: `0.1.x` (starting at `0.1.0-rc.6`) and `0.2.x`, declared as `engines.dsh: >=0.1.0-rc.6 <0.3.0-0`
-- Full DSH CLI installations: `0.1.7-rc.2`, `0.2.1-rc.2`, and `0.2.1-rc.4`
-- Workspace build and development SDK baseline: `0.2.1-rc.2`; legacy SDK behavior and type checks also cover `0.1.0-rc.6` and `0.1.7-rc.2`
-- Profile package managers: pnpm `11.9.0` and `12.11.2`
-- Plugin Node.js declaration: `^22.19.0 || >=24.0.0`, retaining Node 22 support for older hosts; the host's own requirement also applies
-- Hosts adopting the [DSH Node 24 upgrade](https://github.com/deepseek-ai/deepseek-harness/blob/f3803c96974ad4a94195fb97e5c637e9c2a3afe3/docs/upgrade-guide/v0.2.1-rc.2/node-24/guide.md) require Node.js ≥24.9.0; CI uses Node 22.19+ (22.x) for legacy hosts and Node 24.9+ (24.x) for the workspace baseline and `0.2.x` hosts
-- MemOS Cloud API: `/api/openmem/v1`
+- This source tree declares `engines.dsh` as `>=0.1.0-rc.6 <0.4.0-0` for DSH `0.1.x` (from `0.1.0-rc.6`), `0.2.x` and `0.3.x`. Each npm release retains its own range.
+- The CLI test matrix targets `0.1.7-rc.2`, `0.2.1-rc.2`, `0.2.1-rc.4`, `0.2.2-rc.5` and `0.3.0-rc.1`, with pnpm `11.9.0` and `12.11.2`. The workspace SDK baseline is `0.2.1-rc.2`. Legacy SDK checks include `0.1.0-rc.6` and `0.1.7-rc.2`.
+- The plugin accepts Node.js `^22.19.0 || >=24.0.0` for older hosts. Web must also meet its host's requirements. DSH `0.2.2-rc.5` requires Node.js ≥24.9.0 and `0.3.0-rc.1` requires `^24.22.3 || >=26.13.1`. Desktop supplies its own runtime.
+- MemOS Cloud API path — `/api/openmem/v1`.
 
-Maintenance policy: one plugin release supports both host series. Each release runs regressions on old and new hosts and on upgrades between them. Host updates within these series do not need individual allowlist entries; new SDK usage must retain old-host adapters or capability checks. Dropping `0.1.x` or adding `0.3.x` support requires a new plugin release, compatibility declaration, and migration instructions. Never silently change an existing package. The range is a maintenance commitment; the concrete versions above are regression samples, not evidence that every future host has already been tested.
+A single plugin package supports these host series. New SDK features must retain compatibility with older hosts through adapters or capability checks. Changes to the supported range require a new release, an updated manifest and migration instructions. The matrix lists regression targets. New host releases within the range do not require individual exemptions.
 
 ## Security and Privacy
 
@@ -236,27 +236,13 @@ Maintenance policy: one plugin release supports both host series. Each release r
 
 ## Installation and upgrade policy
 
-`engines.dsh` declares the supported host series. DSH versions implementing it give it precedence; older hosts fall back to DSH SDK peers. SDK peers cover stable `0.1.x` and `0.2.x` releases and include prerelease ranges for known RC baselines to satisfy standard npm/pnpm semver matching. DSH enables `includePrerelease` for its host gate; package managers normally admit prereleases only at the version baselines named in their ranges, so the two checks are tested separately.
+DSH checks the optional `engines.dsh` field first. On hosts without that check, or when the field is omitted, the SDK peer ranges may still restrict installation. DSH enables `includePrerelease`, while npm and pnpm normally require an explicit prerelease range for the same version baseline. This plugin declares both the supported host range and SDK peers for known prerelease baselines.
 
-| Scenario | Procedure and expected result |
-| --- | --- |
-| Install the current plugin on DSH `0.1.x` | Run `dsh plugin --profile web add @memtensor/memos-cloud-dsh-plugin@latest` with the existing host; installation, startup, and memory operations work |
-| Install the current plugin on DSH `0.2.x` | Use the same plugin artifact, without extra SDK installations or compatibility exemptions |
-| Upgrade `0.1.x` to `0.2.x` with the current plugin already installed | Keep `DSH_HOME` and the profile, upgrade the complete DSH distribution, and restart; no plugin reinstall is required |
-| Upgrade an older plugin and a `0.1.x` host | Prefer updating the plugin on the old host and verifying it before upgrading DSH |
-| The host was upgraded first and now rejects the old plugin | Use the new host's `dsh plugin --profile web add @memtensor/memos-cloud-dsh-plugin@latest` to update in place before startup; the CLI update does not need to boot the old plugin |
+1. Back up `DSH_HOME` and retain the previous plugin package for rollback. Keep the profile name, `.env` and `cordis.patch.yml`, especially `userId` and `agentId`. Avoid resetting the profile with `--from-default-profile`.
+2. Prefer installing a plugin that supports both host versions before upgrading DSH. To update in place, repeat the [Web](#web-commands) or [Desktop](#desktop-commands) CLI `add` command. No prior removal is needed. If the UI reports “already installed”, use the CLI. Check that the plugin is enabled after updating, since updating preserves the previous selection.
+3. Verify a conversation, upgrade the complete host, then restart with the same profile. If the upgraded host already rejects the old plugin, run the matching CLI update before restarting. The CLI can replace the old plugin without loading it.
 
-Update in place with the same `add` command used for installation, without a preceding `remove`. Keep `DSH_HOME` (default `~/.dsh`), the profile name, `.env`, and `cordis.patch.yml`, especially `userId` and `agentId`, to retain the memory partition. Back up that directory and retain the previous plugin artifact for rollback. Do not reset an existing profile with `--from-default-profile`.
-
-For a source artifact, first build the tarball using Option B. From the repository root, run this on the existing `0.1.x` host:
-
-```powershell
-dsh plugin --profile web add ".\packages\dsh\artifacts\memtensor-memos-cloud-dsh-plugin-$(node -p "require('./packages/dsh/package.json').version").tgz"
-```
-
-Restart and verify the old host, then upgrade the complete DSH installation and run `dsh web` with the same `DSH_HOME`. If the host was upgraded first, the same `add` command can update the plugin directly. Compatibility of old releases is determined by their own manifests; a new plugin cannot rewrite historical packages and does not require the host to reject every old package.
-
-Use `dsh plugin add` to enable the plugin in a profile. Installing the package with npm or pnpm in an empty project and importing its definition in Node.js also works: host SDKs are optional peers loaded only when the plugin runs. This standalone import does not activate memory functionality; execution requires the complete DSH host to supply one coherent SDK. Do not install `dsh-scope` or other SDK pieces independently or use compatibility exemptions instead of updating.
+The full DSH host supplies the shared SDK. Installing the package into an empty npm or pnpm project and importing its definition in Node.js only tests the optional peers and lazy loading. To enable memory, install the bundle in a DSH profile. Avoid installing SDK components separately or bypassing compatibility checks.
 
 ## Shutdown and regression checks
 
@@ -268,6 +254,10 @@ For an existing tarball, set `DSH_TEST_PACKAGE` to its absolute path and run `pn
 
 To pack and run both checks together, set `DSH_TEST_RUNTIME` as above and run `pnpm exec node scripts/verify-package-artifacts.mjs --plugin dsh` from the repository root.
 
-Set `DSH_TEST_PNPM` to the package-manager executable to test and `DSH_TEST_PNPM_VERSION` to its expected version. The smoke checks both that executable and the profile installation output, independently of the workspace's build pnpm. Set `DSH_TEST_UPGRADE_FROM` to an older full DSH installation to test reusing the current plugin across a host upgrade, updating the plugin before upgrading the host, and updating in place after upgrading the host. Each path checks Settings preservation and the actual installed version. By default, the previous plugin is a distinct, `0.1.x`-only fixture built from the same code to test package replacement and configuration preservation. With `DSH_TEST_UPGRADE_PACKAGE` set to a historical release tarball, the smoke installs that package and saves its profile config before checking the actual update, configuration preservation, and updated plugin behavior. It neither requires the historical package to implement current Settings forms or shutdown behavior nor certifies its runtime behavior. CI covers both package-manager versions and upgrades from `0.1.7-rc.2` to `0.2.1-rc.4`.
+Set `DSH_TEST_PNPM` to the package-manager executable to test and `DSH_TEST_PNPM_VERSION` to its expected version. The smoke checks both that executable and the profile installation output, independently of the workspace's build pnpm. Set `DSH_TEST_UPGRADE_FROM` to an older full DSH installation to test reusing the current plugin across a host upgrade, updating the plugin before upgrading the host, and updating in place after upgrading the host. Each path checks Settings preservation and the actual installed version. By default, the previous plugin is a distinct, `0.1.x`-only fixture built from the same code to test package replacement and configuration preservation. With `DSH_TEST_UPGRADE_PACKAGE` set to a historical release tarball, the smoke installs that package and saves its profile config before checking the actual update, configuration preservation, and updated plugin behavior. It neither requires the historical package to implement current Settings forms or shutdown behavior nor certifies its runtime behavior. CI schedules both package managers and upgrades from `0.1.7-rc.2` to `0.2.1-rc.4` and `0.3.0-rc.1`.
+
+To exercise two consecutive conversation turns, build the plugin, set `DSH_TEST_RUNTIME`, and run `pnpm --filter @memtensor/memos-cloud-dsh-plugin test:profile web legacy`. Use `web` or `desktop` as the first argument. Desktop requires the full runtime with `@deepseek-ai/dsh-desktop-host`. The second argument selects a new profile (`fresh`), migration (`legacy`), or a corrupted backup (`broken`). Each run uses an isolated profile and checks recall, injection into model input before the user message, and writeback. Model and MemOS HTTP responses are simulated by default.
+
+For live conversations, set `DSH_TEST_MODEL`, `DSH_TEST_MODEL_URL` (an OpenAI Chat Completions compatible HTTPS base URL, typically ending in `/v1`), `DSH_TEST_MODEL_KEY`, and `MEMOS_API_KEY`. Append `--live` after the scenario. Use a test account. This mode writes private test data to MemOS Cloud under a randomized user ID and makes potentially billable model calls.
 
 For opt-in real integration testing, run `node packages/dsh/scripts/live-regression.mjs /absolute/config.json all`. The non-secret config supplies `root`, `runtimes.old` / `runtimes.target`, a `plugin` tarball, `modelURL` / `model` / `modelKeyEnv`, `memoryURL`, and credential `envFiles` paths. The script creates isolated profiles and users, calls the actual model and MemOS endpoints, and saves redacted request/response timing and upgrade evidence.

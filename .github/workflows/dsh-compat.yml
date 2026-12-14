@@ -12,6 +12,7 @@ on:
       - "pnpm-workspace.yaml"
       - "scripts/verify-package-artifacts.mjs"
       - "scripts/command-runtime.mjs"
+      - "test/command-runtime.test.mjs"
       - "test/dsh-host-compatibility.test.mjs"
   workflow_dispatch:
   pull_request:
@@ -25,6 +26,7 @@ on:
       - "pnpm-workspace.yaml"
       - "scripts/verify-package-artifacts.mjs"
       - "scripts/command-runtime.mjs"
+      - "test/command-runtime.test.mjs"
       - "test/dsh-host-compatibility.test.mjs"
 
 permissions:
@@ -32,17 +34,20 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         runtime:
           - workspace
           - 0.1.0-rc.6
           - 0.1.7-rc.2
           - 0.2.1-rc.2
           - 0.2.1-rc.4
+          - 0.2.2-rc.5
+          - 0.3.0-rc.1
         pnpm:
           - "11.9.0"
           - "12.11.2"
@@ -51,6 +56,11 @@ jobs:
             pnpm: "12.11.2"
           - runtime: 0.1.0-rc.6
             pnpm: "12.11.2"
+        include:
+          # Exercise path handling, legacy file migration and settings on Windows.
+          - runtime: workspace
+            pnpm: "11.9.0"
+            os: windows-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,10 +68,12 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          # Preserve Node 22 coverage for legacy hosts; current DSH requires >=24.9.
+          # Preserve Node 22 coverage for legacy hosts. DSH 0.3 needs Node 24.22.3+.
           node-version: >-
             ${{ startsWith(matrix.runtime, '0.1.')
                 && '>=22.19.0 <23'
+                || startsWith(matrix.runtime, '0.3.')
+                && '>=24.22.3 <25'
                 || '>=24.9.0 <25' }}
 
       - name: Install workspace dependencies
@@ -113,8 +125,9 @@ jobs:
         run: echo "DSH_TEST_RUNTIME=${RUNNER_TEMP}/dsh-runtime" >> "$GITHUB_ENV"
 
       - name: Check source against host SDK and run behavior tests
+        shell: bash
         run: |
-          node --test test/dsh-host-compatibility.test.mjs
+          node --test test/dsh-host-compatibility.test.mjs test/command-runtime.test.mjs
           pnpm --filter @memtensor/memos-cloud-plugin-core build
           pnpm --filter @memtensor/memos-cloud-dsh-plugin test:types
           pnpm --filter @memtensor/memos-cloud-dsh-plugin test
@@ -129,7 +142,7 @@ jobs:
           echo "DSH_TEST_PNPM_VERSION=${PROFILE_PNPM_VERSION}" >> "$GITHUB_ENV"
 
       - name: Install the old host and previous plugin for upgrade regressions
-        if: matrix.runtime == '0.2.1-rc.4'
+        if: matrix.runtime == '0.2.1-rc.4' || matrix.runtime == '0.3.0-rc.1'
         run: |
           npm install --prefix "${RUNNER_TEMP}/dsh-upgrade-runtime" --no-save --package-lock=false --ignore-scripts "@deepseek-ai/dsh@0.1.7-rc.2"
           npm pack @memtensor/memos-cloud-dsh-plugin@0.1.1 --ignore-scripts --pack-destination "${RUNNER_TEMP}"
@@ -140,3 +153,10 @@ jobs:
         if: matrix.runtime != 'workspace' && matrix.runtime != '0.1.0-rc.6'
         run: |
           pnpm exec node scripts/verify-package-artifacts.mjs --plugin dsh
+
+      - name: Exercise two Web conversation turns per configuration
+        if: matrix.pnpm == '11.9.0' && (startsWith(matrix.runtime, '0.2.') || startsWith(matrix.runtime, '0.3.'))
+        run: |
+          for scenario in fresh legacy broken; do
+            node packages/dsh/scripts/profile-smoke.mjs web "$scenario"
+          done

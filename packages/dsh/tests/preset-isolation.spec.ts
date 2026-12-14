@@ -1,10 +1,11 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import type { MemosAddRequest, MemosSearchData, MemosSearchRequest } from '@memtensor/memos-cloud-plugin-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { inject, installMemosLifecycle, type MemosLifecycleController } from '../src/index.ts'
+import { createSession as createHostSession } from './fixtures/session.ts'
 
 interface Projection {
   stateOf(session: Session, key: string): unknown
@@ -69,16 +70,8 @@ const mount = async (options: {
   return { root, controller, search, add, owner }
 }
 
-const createSession = (preset?: string): Session => {
-  const id = SessionId('preset-isolation')
-  return Session.create(id, undefined, {
-    version: SESSION_FORMAT_VERSION,
-    id,
-    createdAt: 1000,
-    isSeeded: false,
-    ...(preset === undefined ? {} : { agentPreset: preset }),
-  })
-}
+const createSession = (preset?: string): Session =>
+  createHostSession('preset-isolation', preset === undefined ? {} : { agentPreset: preset })
 
 const completeTurn = async (
   harness: Awaited<ReturnType<typeof mount>>,
@@ -95,7 +88,7 @@ const completeTurn = async (
   session.append('turn/start', { turn })
   session.append('user/message', message, { surfaceOp: 'append' })
   session.append('assistant/message', {
-    turn, step: 1,
+    turn, step: 1, stream: [],
     message: createAssistantMessage({
       source: { provider: 'fixture', model: 'model' },
       content: [{ type: 'text', text: 'answer' }],

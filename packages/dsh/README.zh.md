@@ -18,60 +18,65 @@ MemTensor 官方维护。
 
 ## 安装
 
-以下命令将插件安装到 DeepSeek Harness 官网默认的 `web` Profile。
-配套 SDK 由 DSH 宿主提供，支持的宿主范围见[兼容性](#兼容性)。
+Web 和 Desktop 使用独立的 Profile。两端都用时，请分别安装，再[配置 API Key 和 User ID](#配置)。安装到 `web` 不会改变 `desktop`。
 
-### 方式 A — NPM（推荐）
+> 安装前请先确认[兼容性](#兼容性)。已发布的插件 `0.1.2` 不支持 DSH `0.3.x`，且旧配置迁移失败时可能跳过记忆读写。如果 `@latest` 仍指向 `0.1.2`，需要这些修复时可[从源码打包](#从源码打包)。
 
-```powershell
-dsh plugin --profile web add @memtensor/memos-cloud-dsh-plugin@latest
+### 通过 DSH 界面安装插件
+
+在 Web 或 Desktop 中打开 **插件 → 添加插件**，粘贴以下包名，点击 **安装**，确认插件已启用。若提示需要重启，请重启对应应用。
+
+```text
+@memtensor/memos-cloud-dsh-plugin@latest
 ```
 
-未全局安装 DSH 时：
+### 通过全局 dsh 命令安装插件
 
-```powershell
-npx @deepseek-ai/dsh plugin --profile web add @memtensor/memos-cloud-dsh-plugin@latest
+#### 开启 dsh 命令
+
+使用下方命令前，请先启用全局 `dsh`，推荐通过 [Desktop 注册命令](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.zh.md#bundled-command-runtime)。
+
+#### Web 命令
+
+请在运行 Web 服务的机器上执行。若服务正在运行，先在对应终端按 `Ctrl+C` 停止，再安装或升级插件并启动 Web。
+
+```sh
+dsh plugin --profile web add "@memtensor/memos-cloud-dsh-plugin@latest"
+dsh web
 ```
 
-### 方式 B — 从源码打包
+卸载时，先停止 Web，执行以下命令，再运行 `dsh web` 重启。
 
-源码构建推荐使用 Node.js 24.9+。安装后的插件运行要求见[兼容性](#兼容性)。
+```sh
+dsh plugin --profile web remove "@memtensor/memos-cloud-dsh-plugin"
+```
 
-以下命令从 monorepo 仓库根目录执行。先安装 workspace 依赖，再生成带版本号的 `.tgz`；打包过程不会把插件添加到 DSH。开发 SDK 版本与 lockfile 固定一套经过验证的构建基线，安装后的插件使用实际宿主提供的 SDK。
+#### Desktop 命令
 
-```powershell
+先启动一次客户端完成 Profile 初始化，再**完全退出**。macOS 按 `⌘Q`，Windows 在系统托盘右键选择 **退出 DeepSeek Harness**。使用上面由 Desktop 注册的命令安装或升级插件。
+
+```sh
+dsh plugin --profile desktop add "@memtensor/memos-cloud-dsh-plugin@latest"
+```
+
+卸载时，完全退出客户端后执行以下命令。
+
+```sh
+dsh plugin --profile desktop remove "@memtensor/memos-cloud-dsh-plugin"
+```
+
+操作完成后重新打开客户端。如果自定义了 `DSH_HOME`，请确认终端和客户端使用同一目录。
+
+### 从源码打包
+
+在仓库根目录使用 Node.js 24.9+ 和项目指定的 pnpm 版本执行以下命令。
+
+```sh
 pnpm install --frozen-lockfile
 pnpm pack:dsh
-dsh plugin --profile web add ".\packages\dsh\artifacts\memtensor-memos-cloud-dsh-plugin-$(node -p "require('./packages/dsh/package.json').version").tgz"
 ```
 
-未全局安装 DSH 时：
-
-```powershell
-npx @deepseek-ai/dsh plugin --profile web add ".\packages\dsh\artifacts\memtensor-memos-cloud-dsh-plugin-$(node -p "require('./packages/dsh/package.json').version").tgz"
-```
-
-安装命令会从 `packages/dsh/package.json` 读取版本号，因此版本变化后仍然有效。`lib/` 是构建产物；可安装的包是 `artifacts/` 中的 `.tgz` 文件。
-
-### 移除
-
-```powershell
-dsh plugin --profile web remove @memtensor/memos-cloud-dsh-plugin
-```
-
-未全局安装 DSH 时：
-
-```powershell
-npx @deepseek-ai/dsh plugin --profile web remove @memtensor/memos-cloud-dsh-plugin
-```
-
-## 安装或移除后重启 DSH Web
-
-安装或移除插件后，需要重启 DSH Web 以重新加载 `web` Profile。服务已运行时，先在对应终端按 `Ctrl+C` 停止，再重新启动：
-
-```powershell
-npx @deepseek-ai/dsh web
-```
+最后一行会输出 `packages/dsh/artifacts/` 中带版本号的 `.tgz` 文件绝对路径。打包不会自动安装。可将路径粘贴到宿主的 **添加插件** 输入框，也可把上面对应的 `dsh plugin` 安装命令中引号内的包名替换为该路径，保留引号。构建使用项目锁定的 SDK，运行时使用 DSH 提供的 SDK。
 
 ## 配置
 
@@ -79,7 +84,7 @@ npx @deepseek-ai/dsh web
 
 在 [MemOS Dashboard](https://memos-dashboard.openmem.net/cn/apikeys/) 创建 API Key。
 
-在 DSH 配置目录创建或编辑 **`~/.dsh/.env`**：
+在 `DSH_HOME` 下创建或编辑 `.env`，macOS 和 Linux 默认路径为 `~/.dsh/.env`，Windows 默认路径为 `%USERPROFILE%\.dsh\.env`。Web 和 Desktop 使用同一个 `DSH_HOME` 时可共用这个文件。
 
 ```dotenv
 MEMOS_API_KEY=mpg-your-key
@@ -88,9 +93,7 @@ MEMOS_USER_ID=your-stable-user-id
 
 为每位用户设置稳定且不同的 `MEMOS_USER_ID`，插件会使用同一个 ID 召回和写入该用户的记忆。不配置时默认使用 `deepseek-harness-user`。
 
-DSH 默认读取 `~/.dsh/.env`；执行 `dsh` 命令时所在目录的 `.env` 也会被读取，且优先级更高。
-
-修改 `.env` 后需要重启 DSH，环境变量在启动时读取。
+通过命令行启动 Web 时，启动目录下的 `.env` 比 `DSH_HOME/.env` 优先。修改环境变量后请重启对应应用。默认召回限于当前会话。若需跨会话或跨端召回，请在两端使用相同的账号和用户 ID，并在需要全局召回的 Profile 中设置 `recallGlobal: true`。配置的 Agent 和过滤条件仍会生效。
 
 在启用了凭据存储的 Profile（如新版 Web、SDK、ACP）中，也可以将 API Key 放在 **`~/.dsh/.credentials.yaml`** 的 `refs` 下。请添加到现有映射中，保留其他凭据和 `records`：
 
@@ -133,7 +136,7 @@ memos-cloud:
 
 移除全局旧配置前，插件先在 `DSH_HOME`（默认 `~/.dsh`）保存共享的 `memos-cloud.legacy.json`，供其他 Profile 继续迁移。每个迁移中的 Profile 另存自己的备份，成功后记录 `memos-cloud.migration.json`。单个 Profile 完成后仍保留共享备份；该 Profile 的完成标记可防止重启或 Settings 重置后再次导入同一份旧配置。
 
-如果全局旧配置和共享备份均已移走，插件可从 `DSH_HOME/profiles` 下保留的备份恢复。从其他 Profile 恢复时，备份内容不一致会暂停迁移。迁移失败时跳过本插件的记忆请求，修正配置后重启重试。备份在 POSIX 系统上的权限为 `0600`，可能包含旧 API Key，应按凭据文件保管。
+如果全局旧配置和共享备份均已移走，插件可从 `DSH_HOME/profiles` 下的备份恢复。不同 Profile 的备份冲突时会暂停迁移。**迁移失败或等待超时不会禁用记忆功能**。插件发出警告，继续使用当前 Profile、凭据和环境变量。请确认当前的 API Key 和用户 ID 有效，尤其是旧配置中曾单独设置用户 ID 时。修正旧配置后重启即可重试。备份可能包含旧 API Key，请妥善保管。POSIX 系统上备份文件权限为 `0600`。
 
 **配置优先级**
 
@@ -215,15 +218,12 @@ syncAddTimeoutMs: 180000
 
 ## 兼容性
 
-- 支持的宿主系列：`0.1.x`（最低 `0.1.0-rc.6`）与 `0.2.x`，`engines.dsh` 为 `>=0.1.0-rc.6 <0.3.0-0`
-- 完整 DSH CLI 安装：`0.1.7-rc.2`、`0.2.1-rc.2`、`0.2.1-rc.4`
-- workspace 构建与开发 SDK 基线：`0.2.1-rc.2`；旧版 SDK 行为与类型检查还覆盖 `0.1.0-rc.6` 和 `0.1.7-rc.2`
-- Profile 包管理器：pnpm `11.9.0`、`12.11.2`
-- 插件的 Node.js 声明：`^22.19.0 || >=24.0.0`，保留旧宿主的 Node 22 支持；实际运行还必须满足宿主要求
-- 采用 [DSH Node 24 升级规范](https://github.com/deepseek-ai/deepseek-harness/blob/f3803c96974ad4a94195fb97e5c637e9c2a3afe3/docs/upgrade-guide/v0.2.1-rc.2/node-24/guide.zh.md)的新版宿主要求 Node.js ≥24.9.0；CI 对旧宿主使用 Node 22.19+（22.x），对 workspace 基线与 `0.2.x` 宿主使用 Node 24.9+（24.x）
-- MemOS Cloud API：`/api/openmem/v1`
+- 当前源码的 `engines.dsh` 声明为 `>=0.1.0-rc.6 <0.4.0-0`，覆盖 DSH `0.1.x`（最低 `0.1.0-rc.6`）、`0.2.x` 和 `0.3.x`。已发布的 npm 包各自保留原有兼容范围。
+- CLI 测试矩阵包含 `0.1.7-rc.2`、`0.2.1-rc.2`、`0.2.1-rc.4`、`0.2.2-rc.5` 和 `0.3.0-rc.1`，配合 pnpm `11.9.0` 和 `12.11.2`。项目开发 SDK 基线为 `0.2.1-rc.2`，旧版 SDK 检查覆盖 `0.1.0-rc.6` 和 `0.1.7-rc.2`。
+- 为兼容旧宿主，插件的 Node.js 声明为 `^22.19.0 || >=24.0.0`。Web 还需满足宿主要求，DSH `0.2.2-rc.5` 要求 Node.js ≥24.9.0，`0.3.0-rc.1` 要求 `^24.22.3 || >=26.13.1`。Desktop 自带运行时。
+- MemOS Cloud API 路径为 `/api/openmem/v1`。
 
-维护规则：同一插件发行版支持两个宿主系列，每次发布都回归旧宿主、新宿主与跨系列升级。宿主系列内升级不需要逐个加入白名单；引入新的 SDK API 时保留旧宿主适配或能力检测。未来取消 `0.1.x` 支持或增加 `0.3.x` 支持，必须通过新的插件版本、兼容声明和迁移说明交付，不能静默改变已有包。支持范围是维护承诺，上述具体版本是实际回归样本，并不表示已测试所有未来宿主版本。
+同一个插件包支持以上宿主系列。引入新 SDK 功能时，通过兼容适配或能力检测保留旧版支持。调整支持范围时应发布新版本，更新兼容声明和迁移说明。矩阵列出的是回归目标，范围内的新宿主版本无需逐个申请豁免。
 
 ## 安全和隐私
 
@@ -236,27 +236,13 @@ syncAddTimeoutMs: 180000
 
 ## 安装与升级规范
 
-`engines.dsh` 声明支持的宿主系列；支持此字段的 DSH 优先按它判定，旧宿主回退到 DSH SDK peers。SDK peers 覆盖 `0.1.x` 与 `0.2.x` 正式版，并为已知的 RC 基线声明预发布范围，以匹配 npm/pnpm 的标准 semver 规则。DSH 的宿主检查会启用 `includePrerelease`；包管理器默认只接纳范围中相同版本基线的预发布版本，因此不能将两种检查混为一谈。
+`engines.dsh` 是可选字段，支持它的 DSH 会优先检查此范围。省略该字段或使用旧宿主时，SDK 的 peer 版本要求仍可能限制安装。DSH 检查时启用 `includePrerelease`，npm 和 pnpm 通常要求范围中显式列出相同版本基线的预发布版本。因此插件同时声明宿主范围和已知预发布基线的 SDK peer 范围。
 
-| 场景 | 操作与预期 |
-| --- | --- |
-| DSH `0.1.x` 安装最新版插件 | 在原宿主中执行 `dsh plugin --profile web add @memtensor/memos-cloud-dsh-plugin@latest`，安装、启动和记忆功能均可用 |
-| DSH `0.2.x` 安装最新版插件 | 使用同一份插件包，无需补装 SDK 或豁免兼容检查 |
-| 最新版插件已装在 `0.1.x`，宿主升到 `0.2.x` | 保留 `DSH_HOME` 与同一 Profile，升级完整 DSH 发行包后重启；插件无需重新安装 |
-| 旧版插件与 `0.1.x` 一起升级 | 推荐先在旧宿主中把插件升级到最新版，验证后再升级宿主 |
-| 已先升级宿主，旧插件被拒绝启动 | 使用新宿主的 `dsh plugin --profile web add @memtensor/memos-cloud-dsh-plugin@latest` 原地更新，再启动；CLI 更新不要求先成功启动旧插件 |
+1. 备份 `DSH_HOME` 和旧版插件包，以便回退。保留原 Profile 名称、`.env` 和 `cordis.patch.yml`，尤其是 `userId` 和 `agentId`。不要用 `--from-default-profile` 重建已有 Profile。
+2. 推荐先把插件升级到同时兼容新旧宿主的版本。重复执行 [Web](#web-命令) 或 [Desktop](#desktop-命令) 的 `add` 命令即可原地升级，无需先卸载。若界面提示“已安装”，也可用命令行更新。更新会保留此前的启停选择，请确认插件已启用。
+3. 验证对话后，升级完整的 DSH 发行包并用同一 Profile 重启。如果先升级了宿主，导致旧插件无法加载，可在重启前直接用对应命令升级插件。命令行更新无需先加载旧插件。
 
-原地更新使用与首次安装相同的 `add` 命令；无需先 `remove`。保留原 `DSH_HOME`（默认 `~/.dsh`）、Profile 名称、`.env` 和 `cordis.patch.yml`，尤其是 `userId` 与 `agentId`，以继续使用原记忆分区。升级前保留该目录和旧插件包的备份，便于回退；不要用 `--from-default-profile` 重建已有 Profile。
-
-以源码包为例，先按方式 B 完成打包，再从仓库根目录在当前 `0.1.x` 宿主上执行：
-
-```powershell
-dsh plugin --profile web add ".\packages\dsh\artifacts\memtensor-memos-cloud-dsh-plugin-$(node -p "require('./packages/dsh/package.json').version").tgz"
-```
-
-重启旧宿主验证后，升级完整的 DSH 安装，再用同一个 `DSH_HOME` 启动 `dsh web`。已先升级宿主时，也可直接用同一条 `add` 命令更新插件。旧插件是否支持新宿主由旧包自身声明决定；新版插件无法回写历史包的兼容声明，也不要求宿主拒绝所有旧包。
-
-通过 `dsh plugin add` 将插件启用到 Profile。也支持在空项目中用 npm 或 pnpm 安装包并在 Node.js 中导入插件定义：宿主 SDK 声明为可选 peer，仅在插件运行时加载。独立导入不会启用记忆功能，执行插件仍需要完整 DSH 宿主提供同一组 SDK。不要单独补装 `dsh-scope` 等 SDK，也不要用兼容豁免绕过更新。
+完整 DSH 宿主会提供共享 SDK。将插件安装到空的 npm 或 pnpm 项目并在 Node.js 中导入，只能验证可选 peer 和延迟加载。启用记忆功能需要将插件安装到 DSH Profile。请勿单独补装 SDK 组件或通过版本豁免绕过兼容检查。
 
 ## 退出行为与回归
 
@@ -268,6 +254,10 @@ dsh plugin --profile web add ".\packages\dsh\artifacts\memtensor-memos-cloud-dsh
 
 如需打包并执行以上两种检查，按上文设置 `DSH_TEST_RUNTIME` 后，从仓库根目录运行 `pnpm exec node scripts/verify-package-artifacts.mjs --plugin dsh`。
 
-通过 `DSH_TEST_PNPM` 指定待验证的包管理器可执行文件，通过 `DSH_TEST_PNPM_VERSION` 指定期望版本。Smoke 会同时检查可执行文件版本和实际 Profile 安装输出，避免被 workspace 的构建 pnpm 版本替代。设置 `DSH_TEST_UPGRADE_FROM` 为旧版完整 DSH 安装目录，可验证最新版插件跨宿主复用、先升级插件再升级宿主、以及先升级宿主再原地更新插件，均检查 Settings 保留与实际安装版本。旧插件默认由同一份代码生成不同版本、仅支持 `0.1.x` 的测试包，用于验证安装替换和配置保留。设置 `DSH_TEST_UPGRADE_PACKAGE` 为历史发布包时，先安装旧包并保存 Profile 配置，再验证实际更新、配置保留和更新后的行为；不会要求旧包具备新版 Settings 表单或退出能力，也不会认证旧包的运行行为。CI 覆盖两种 pnpm 版本，并验证 `0.1.7-rc.2` 到 `0.2.1-rc.4` 的升级。
+要验证真实宿主的连续两轮对话，先构建插件并设置 `DSH_TEST_RUNTIME`，再执行 `pnpm --filter @memtensor/memos-cloud-dsh-plugin test:profile web legacy`。第一个参数可选 `web` 或 `desktop`，后者要求完整桌面运行时包含 `@deepseek-ai/dsh-desktop-host`。第二个参数可选 `fresh`（全新）、`legacy`（迁移）或 `broken`（旧备份损坏）。脚本创建临时 Profile，默认模拟模型和 MemOS 的 HTTP 响应，逐轮检查召回、模型输入中的注入顺序和写回内容。
+
+在线验证时，设置 `DSH_TEST_MODEL`、`DSH_TEST_MODEL_URL`（兼容 OpenAI Chat Completions 的 HTTPS 基地址，例如以 `/v1` 结尾）、`DSH_TEST_MODEL_KEY` 和 `MEMOS_API_KEY`，并在场景参数后加 `--live`。该模式会为随机测试用户向 MemOS Cloud 写入私有测试数据，并调用真实模型，可能产生费用。请使用测试账号。
+
+通过 `DSH_TEST_PNPM` 指定待验证的包管理器可执行文件，通过 `DSH_TEST_PNPM_VERSION` 指定期望版本。Smoke 会同时检查可执行文件版本和实际 Profile 安装输出，避免被 workspace 的构建 pnpm 版本替代。设置 `DSH_TEST_UPGRADE_FROM` 为旧版完整 DSH 安装目录，可验证最新版插件跨宿主复用、先升级插件再升级宿主、以及先升级宿主再原地更新插件，均检查 Settings 保留与实际安装版本。旧插件默认由同一份代码生成不同版本、仅支持 `0.1.x` 的测试包，用于验证安装替换和配置保留。设置 `DSH_TEST_UPGRADE_PACKAGE` 为历史发布包时，先安装旧包并保存 Profile 配置，再验证实际更新、配置保留和更新后的行为；不会要求旧包具备新版 Settings 表单或退出能力，也不会认证旧包的运行行为。CI 配置了两种 pnpm 版本及从 `0.1.7-rc.2` 升级到 `0.2.1-rc.4` 和 `0.3.0-rc.1` 的回归任务。
 
 真实环境回归：`node packages/dsh/scripts/live-regression.mjs /absolute/config.json all`。配置文件指定 `root`、`runtimes.old` / `runtimes.target`、`plugin` 安装包、`modelURL` / `model` / `modelKeyEnv`、`memoryURL`，以及包含现有凭据的 `envFiles` 路径。脚本创建隔离 profile 和测试用户，直接访问真实模型与 MemOS，保存脱敏请求、响应、耗时和升级回归结果。

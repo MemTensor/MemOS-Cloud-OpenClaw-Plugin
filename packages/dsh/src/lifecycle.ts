@@ -40,6 +40,10 @@ export type {
 
 export const MEMOS_SETTINGS_NAMESPACE = 'memos-cloud' as SettingsNamespace
 
+// Give a normal first-run edit time to publish the old user's settings.
+// A stuck Loader or profile lock must not hold up the model indefinitely.
+const MIGRATION_GRACE_MS = 500
+
 const isSubagent = (session: Session): boolean => session.header.origin === 'subagent'
 
 /** The modern preset owner is optional and absent from the older SDK typings. */
@@ -90,15 +94,15 @@ export const installMemosLifecycle = (
   const launchEnvironment = hostSdk.launchEnvironment.launchEnvironmentOf(ctx)
   const lifecycle = new AbortController()
   const writeLifecycle = new AbortController()
+  const migrationLifecycle = new AbortController()
   const writes = new SessionWriteQueue()
   const searches = new Set<Promise<unknown>>()
   const processedTurns = new WeakMap<Session, Set<number>>()
   const warned = new Set<string>()
   let accepting = true
   let current: () => Config = () => configSnapshot(entry)
-  let ready: Promise<void> = Promise.resolve()
-  let settingsError: unknown
-  let settingsPending = false
+  let migration: Promise<void> | undefined
+  let firstStepReady: Promise<void> | undefined
 
   const warnOnce = (area: 'config' | 'search' | 'add', error: unknown): void => {
     const detail = errorDescription(error, area === 'config')
@@ -110,7 +114,6 @@ export const installMemosLifecycle = (
 
   const resolvedConfig = (): ResolvedConfig | undefined => {
     try {
-      if (settingsError !== undefined) throw settingsError
       return normalizeConfig(current(), launchEnvironment)
     } catch (error) {
       warnOnce('config', error)
@@ -138,9 +141,10 @@ export const installMemosLifecycle = (
 
   // ConfigEditor validates through this waterfall before persisting edits.
   // Keep cross-field constraints identical to the legacy provider's validator.
-  ctx.on('internal/config', function (_input, next) {
+  // Cordis 4.0 passes the Fiber as `this`, 4.1+ as the first argument.
+  ctx.on('internal/config', function (this: unknown, fiberOrInput, next) {
     const value = next()
-    if (this === ctx.fiber) normalizeConfig(ConfigSchema(value), launchEnvironment)
+    if (this === ctx.fiber || fiberOrInput === ctx.fiber) normalizeConfig(ConfigSchema(value), launchEnvironment)
     return value
   })
 
@@ -150,20 +154,26 @@ export const installMemosLifecycle = (
     return task
   }
 
+  const warnMigration = (stage: 'reading legacy settings' | 'applying the profile edit' | 'waiting for the host'): void => {
+    // Parser and editor exceptions can include the old API key or YAML.
+    logger.warn(`Legacy MemOS settings migration failed while ${stage}. Using current settings and environment. Check the preserved configuration and restart to retry.`)
+  }
+
   // Older hosts own settings sections; newer hosts project our volatile Config
   // directly into SettingsForms and supply a live config reference.
   ctx.inject(['settings'], (settingsCtx) => {
     const settings = settingsCtx.settings as unknown as Partial<LegacySettings>
     if (typeof settings.register !== 'function') {
-      const failed = (): void => {
-        settingsError = new Error('Legacy MemOS settings migration failed; check the preserved configuration in the profile and restart after fixing it')
-        warnOnce('config', settingsError)
-      }
+      if (migration !== undefined) return
       try {
         const migrate = prepareLegacyMigration(ctx)
-        settingsPending = true
-        ready = migrate().catch(failed).finally(() => { settingsPending = false })
-      } catch { failed() }
+        migration = migrate(migrationLifecycle.signal).catch(() => {
+          if (!migrationLifecycle.signal.aborted) warnMigration('applying the profile edit')
+        })
+      } catch {
+        migration = Promise.resolve()
+        warnMigration('reading legacy settings')
+      }
       return
     }
     const scope = settings.register(MEMOS_SETTINGS_NAMESPACE, ConfigSchema, {
@@ -183,8 +193,19 @@ export const installMemosLifecycle = (
     next: PreStepNext,
   ): ReturnType<PreStepNext> => {
     const decision = await next()
-    await ready
     if (!accepting || payload.step !== 1 || decision.kind !== 'enter' || payload.signal.aborted) return decision
+    if (migration !== undefined) {
+      // Only wait once, starting at the first eligible step so host startup
+      // does not consume the grace period. Never read an uncommitted backup.
+      firstStepReady ??= boundedWait(migration, MIGRATION_GRACE_MS).then((completed) => {
+        if (!completed && accepting) {
+          migrationLifecycle.abort()
+          warnMigration('waiting for the host')
+        }
+      })
+      await firstStepReady
+      if (!accepting || payload.signal.aborted) return decision
+    }
     const config = resolvedConfig()
     if (config === undefined || !config.recallEnabled) return decision
     if (isSubagent(payload.agent.session) && !config.includeSubagents) return decision
@@ -251,7 +272,7 @@ export const installMemosLifecycle = (
   }
 
   const handleSessionEvent = (session: Session, event: SessionEvent): void => {
-    if (!accepting || settingsPending || event.type !== 'turn/end' || event.data.reason.kind !== 'completed') return
+    if (!accepting || event.type !== 'turn/end' || event.data.reason.kind !== 'completed') return
     const config = resolvedConfig()
     if (config === undefined || !config.addEnabled) return
     if (isSubagent(session) && !config.includeSubagents) return
@@ -315,6 +336,7 @@ export const installMemosLifecycle = (
     offPreStep()
     offSessionEvent()
     offSessionFlush()
+    migrationLifecycle.abort()
     lifecycle.abort()
     const completed = await boundedWait(drain(), dependencies.shutdownTimeoutMs ?? writes.timeoutBudget())
     if (!completed && writes.pending > 0) logger.warn(`MemOS shutdown timed out: ${writes.pending} write(s) unconfirmed`)
