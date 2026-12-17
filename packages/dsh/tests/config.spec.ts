@@ -33,6 +33,7 @@ describe('normalizeConfig', () => {
   })
 
   it('applies every V1 default', () => {
+    expect(ConfigSchema({}).recallGlobal).toBe(true)
     expect(normalizeConfig({})).toEqual({
       apiKeyEnv: 'MEMOS_API_KEY',
       baseURL: 'https://memos.memtensor.cn/api/openmem/v1',
@@ -43,7 +44,7 @@ describe('normalizeConfig', () => {
       includeSubagents: false,
       multiAgentMode: false,
       queryPrefix: '',
-      recallGlobal: false,
+      recallGlobal: true,
       memoryLimitNumber: 6,
       preferenceLimitNumber: 6,
       includePreference: true,
