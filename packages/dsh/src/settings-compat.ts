@@ -14,9 +14,16 @@ export interface LegacySettings {
 }
 
 interface ConfigRow {
-  entry: { fiber?: unknown; options: { id: string } }
+  entry: { fiber?: { ctx?: { fiber: unknown } }; options: { id: string } }
   override: Record<string, unknown>
 }
+
+// Loader 1.0 stored the active Fiber directly. Later versions retain the
+// awaitable wrapper returned by registry.plugin(). Never match by id alone:
+// after a reload the same id can already belong to another plugin instance.
+const ownsEntry = (ctx: Context, entry: ConfigRow['entry']): boolean => (
+  entry.fiber === ctx.fiber || entry.fiber?.ctx?.fiber === ctx.fiber
+)
 
 interface ConfigEditor {
   configuration(): ConfigRow[]
@@ -81,7 +88,7 @@ const priorProfileBackup = (home: string): Record<string, unknown> | undefined =
  * Each profile keeps its own retry backup and completion digest; completing one
  * profile must neither consume another's source nor undo a later Settings reset.
  */
-export const prepareLegacyMigration = (ctx: Context): (() => Promise<void>) => {
+export const prepareLegacyMigration = (ctx: Context): ((signal?: AbortSignal) => Promise<void>) => {
   const profile = ctx.get('profileContext') as { home: string; dir: string } | undefined
   if (profile === undefined) return async () => {}
   const sharedBackup = join(profile.home, 'memos-cloud.legacy.json')
@@ -138,22 +145,33 @@ export const prepareLegacyMigration = (ctx: Context): (() => Promise<void>) => {
   if (completed !== undefined && JSON.parse(completed).digest === digest) return async () => {}
   if (saved !== serialized) atomicWrite(backup, serialized)
 
-  return async () => {
+  return async (signal) => {
     // The entry must be active before ConfigEditor can persist its config.
     const loader = ctx.get('loader') as { await(): Promise<unknown> } | undefined
     await loader?.await()
+    signal?.throwIfAborted()
     const editor = ctx.get('configEditor') as ConfigEditor | undefined
-    const row = editor?.configuration().find(({ entry }) => entry.fiber === ctx.fiber)
+    const row = editor?.configuration().find(({ entry }) => ownsEntry(ctx, entry))
     if (editor === undefined || row === undefined) throw new Error('Legacy MemOS settings could not be migrated; profile editor unavailable')
+    const previousOverrideKeys = Object.keys(row.override)
     await editor.edit(row.entry, (current, inherited) => {
-      // Current explicit values win. Bundle defaults are not explicit choices.
-      const next = { ...inherited, ...legacy, ...row.override }
-      // Preserve edits made while migration was waiting for the loader.
+      // edit() may wait for HMR and the profile write lock.
+      signal?.throwIfAborted()
+      const activeRow = editor.configuration().find(({ entry }) => entry === row.entry && ownsEntry(ctx, entry))
+      if (activeRow === undefined) throw new Error('MemOS plugin changed during migration')
+      const explicit = { ...activeRow.override }
       for (const key of Object.keys(current)) {
-        if (!Object.hasOwn(inherited, key) || !isDeepStrictEqual(current[key], inherited[key])) next[key] = current[key]
+        if (!Object.hasOwn(inherited, key) || !isDeepStrictEqual(current[key], inherited[key])) explicit[key] = current[key]
       }
-      Config(next)
-      normalizeConfig(next)
+      // A profile value removed while waiting for the lock keeps its inherited value.
+      const legacyDefaults = { ...legacy }
+      for (const key of previousOverrideKeys) {
+        if (!Object.hasOwn(explicit, key)) delete legacyDefaults[key]
+      }
+      const next = { ...inherited, ...legacyDefaults, ...explicit }
+      // An old literal would otherwise mask the profile's chosen credential reference.
+      if ((Object.hasOwn(explicit, 'apiKeyEnv') || previousOverrideKeys.includes('apiKeyEnv')) && !Object.hasOwn(explicit, 'apiKey')) delete next.apiKey
+      normalizeConfig(Config(next))
       return next
     })
     atomicWrite(marker, JSON.stringify({ digest }) + '\n')

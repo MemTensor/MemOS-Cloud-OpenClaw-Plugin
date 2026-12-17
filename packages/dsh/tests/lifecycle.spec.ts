@@ -1,16 +1,14 @@
 import { Context } from '@deepseek-ai/cordis'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createAssistantMessage, createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import * as settingsModule from '@deepseek-ai/dsh-settings'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
-import {
-  SESSION_FORMAT_VERSION,
-  Session,
-  SessionId,
-  type SessionEvent,
-  type SessionHeader,
-} from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createSession } from './fixtures/session.ts'
 import {
   installMemosLifecycle,
   type MemosClientLike,
@@ -20,29 +18,19 @@ import type { Config } from '../src/config.ts'
 import type { MemosAddRequest, MemosSearchData, MemosSearchRequest } from '@memtensor/memos-cloud-plugin-core'
 
 const controllers: MemosLifecycleController[] = []
+const profiles: string[] = []
 
 afterEach(async () => {
   await Promise.all(controllers.splice(0).map((controller) => controller.dispose()))
+  for (const dir of profiles.splice(0)) rmSync(dir, { recursive: true, force: true })
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 const userMessage = (text: string): UserMessage => createUserMessage({
   source: { kind: 'user' },
   content: [{ type: 'text', text }],
 })
-
-const createSession = (idText: string, options: { subagent?: boolean; agentPreset?: string } = {}): Session => {
-  const id = SessionId(idText)
-  const header: SessionHeader = {
-    version: SESSION_FORMAT_VERSION,
-    id,
-    createdAt: 1000,
-    isSeeded: false,
-    ...(options.subagent ? { origin: 'subagent' as const, delegationDepth: 1 } : {}),
-    ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
-  }
-  return Session.create(id, undefined, header)
-}
 
 const createAgent = (session: Session): Agent => ({
   id: session.id,
@@ -124,7 +112,7 @@ const appendTurn = (
     source: { provider: 'fixture', model: 'model' },
     content: [{ type: 'text', text: assistantText }],
   })
-  session.append('assistant/message', { turn, step: 1, message: assistant }, { surfaceOp: 'append' })
+  session.append('assistant/message', { turn, step: 1, message: assistant, stream: [] }, { surfaceOp: 'append' })
   return session.append('turn/end', {
     turn,
     reason: completed ? { kind: 'completed' } : { kind: 'blocked' },
@@ -270,9 +258,10 @@ describe('pre-step lifecycle', () => {
     expect(result.messages[1]).toBe(direct)
   })
 
-  it('passes the filter, knowledgebase and stable conversation mapping to the client', async () => {
+  it('passes the current conversation ID alongside filters when global recall is disabled', async () => {
     const harness = setup({
       userId: 'shared-user',
+      recallGlobal: false,
       agentId: 'coding-main',
       knowledgebaseIds: ['kb_1'],
       filter: { knowledgebase: { doc_type: 'api' } },
@@ -386,6 +375,102 @@ describe('pre-step lifecycle', () => {
 
     expect(harness.search).not.toHaveBeenCalled()
     expect(enabled.search).not.toHaveBeenCalled()
+  })
+})
+
+describe('profile settings compatibility', () => {
+  const provideSettings = (ctx: Context, legacy: string, edit: ReturnType<typeof vi.fn>, wait = async () => {}) => {
+    const home = mkdtempSync(join(tmpdir(), 'memos-lifecycle-'))
+    profiles.push(home)
+    const dir = join(home, 'profiles', 'web')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'memos-cloud.legacy.json'), legacy)
+    ctx.provide('profileContext', { home, dir })
+    ctx.provide('loader', { await: wait })
+    ctx.provide('configEditor', {
+      configuration: () => [{ entry: { fiber: Object.create(ctx.fiber) }, override: {} }],
+      edit,
+    })
+    ctx.provide('settings', {})
+    return dir
+  }
+
+  it('validates only our edits with either Cordis internal/config calling convention', () => {
+    const { ctx } = setup()
+    const other = new Context()
+    const invalid = { filter: { knowledgebase: { category: 'missing-ids' } } }
+    const validateLegacy = (owner: Context) => ctx.waterfall(owner.fiber, 'internal/config', invalid, () => invalid)
+    const validateCurrent = (owner: Context) => ctx.waterfall('internal/config', owner.fiber, () => invalid)
+    for (const validate of [validateLegacy, validateCurrent]) {
+      expect(() => validate(ctx)).toThrow(/knowledgebaseIds/)
+      expect(() => validate(other)).not.toThrow()
+    }
+  })
+
+  it.each(['corrupt backup', 'invalid legacy filter', 'failed profile write'])(
+    'uses only active credentials and identity for recall and write after %s',
+    async (failure) => {
+      vi.stubEnv('MEMOS_API_KEY', 'active-key')
+      vi.stubEnv('MEMOS_USER_ID', 'active-user')
+      const transport = vi.fn<typeof fetch>(async (url) => Response.json({
+        code: 0, data: String(url).endsWith('/search/memory')
+          ? { memory_detail_list: [{ memory_value: 'recalled fact' }] }
+          : { success: true },
+      }))
+      vi.stubGlobal('fetch', transport)
+      const harness = setup({ baseURL: 'https://active.example' }, undefined, null, true)
+      const saved = JSON.stringify({
+        apiKey: 'stale-key', userId: 'old-user', baseURL: 'https://old.example',
+        ...(failure === 'invalid legacy filter' ? { filter: { knowledgebase: { category: 'missing-ids' } } } : {}),
+      })
+      const edit = vi.fn(async (_entry, change) => {
+        change({}, {})
+        if (failure === 'failed profile write') throw new Error('cannot persist stale-key')
+      })
+      const dir = provideSettings(harness.ctx, failure === 'corrupt backup' ? saved.slice(0, -1) : saved, edit)
+      await vi.waitFor(() => expect(harness.warn).toHaveBeenCalledOnce())
+      const session = createSession('active-profile')
+      const { result } = await dispatchPreStep(harness, session, [userMessage('question')])
+      expect(result).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'plugin:memos-cloud' } }, { source: { kind: 'user' } }] })
+      harness.ctx.emit('session/event', session, appendTurn(session, 1, 'question'))
+      await harness.controller.drain()
+      expect(transport.mock.calls.map(([url]) => url)).toEqual(['https://active.example/search/memory', 'https://active.example/add/message'])
+      for (const [, init] of transport.mock.calls) {
+        expect(new Headers(init?.headers).get('Authorization')).toBe('Token active-key')
+        expect(JSON.parse(String(init?.body)).user_id).toBe('active-user')
+      }
+      expect(harness.warn).toHaveBeenCalledWith(expect.stringMatching(/migration failed/))
+      expect(JSON.stringify(harness.warn.mock.calls)).not.toContain('stale-key')
+      expect(existsSync(join(dir, 'memos-cloud.legacy.json'))).toBe(true)
+      expect(existsSync(join(dir, 'memos-cloud.migration.json'))).toBe(false)
+    },
+  )
+
+  it('bounds a stalled migration, keeps the first turn and cancels the late edit', async () => {
+    const harness = setup({ userId: 'profile-user' })
+    const loader = Promise.withResolvers<void>()
+    const edit = vi.fn()
+    const wait = vi.fn(() => loader.promise)
+    provideSettings(harness.ctx, JSON.stringify({ userId: 'legacy-user' }), edit, wait)
+    await vi.waitFor(() => expect(wait).toHaveBeenCalledOnce())
+    vi.useFakeTimers()
+    try {
+      const session = createSession('stalled-host')
+      const step = dispatchPreStep(harness, session, [userMessage('question')])
+      await vi.advanceTimersByTimeAsync(500)
+      expect((await step).result).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'plugin:memos-cloud' } }, { source: { kind: 'user' } }] })
+      harness.ctx.emit('session/event', session, appendTurn(session, 1, 'question'))
+      await harness.controller.drain()
+      expect(harness.search).toHaveBeenCalledWith(expect.objectContaining({ user_id: 'profile-user' }), expect.any(AbortSignal))
+      expect(harness.add).toHaveBeenCalledWith(expect.objectContaining({ user_id: 'profile-user' }), expect.any(AbortSignal))
+      loader.resolve()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(edit).not.toHaveBeenCalled()
+      expect(harness.warn).toHaveBeenCalledOnce()
+    } finally {
+      loader.resolve()
+      vi.useRealTimers()
+    }
   })
 })
 

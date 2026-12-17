@@ -1,7 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { fork } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +12,13 @@ import { prepareLegacyMigration } from '../src/settings-compat.ts'
 
 const directories: string[] = []
 afterEach(() => { for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+
+const expectBackup = (path: string): void => {
+  const stats = statSync(path)
+  expect(stats.isFile()).toBe(true)
+  // Windows reports the read-only flag through mode, not POSIX access bits.
+  if (process.platform !== 'win32') expect(stats.mode & 0o777).toBe(0o600)
+}
 
 const setup = (override: Record<string, unknown> = {}, sharedHome?: string, name = 'profile') => {
   const home = sharedHome ?? mkdtempSync(join(tmpdir(), 'memos-settings-'))
@@ -26,10 +33,57 @@ const setup = (override: Record<string, unknown> = {}, sharedHome?: string, name
   ctx.provide('profileContext', { home, dir })
   ctx.provide('loader', { await: async () => {} })
   ctx.provide('configEditor', { configuration: () => [row], edit })
-  return { ctx, home, dir, edit, config: () => config }
+  return { ctx, home, dir, row, edit, config: () => config }
 }
 
 describe('Settings compatibility', () => {
+  it('matches an awaitable Loader wrapper to its active Fiber', async () => {
+    const fixture = setup()
+    const { ctx, home, row } = fixture
+    row.entry.fiber = Object.create(ctx.fiber)
+    expect(row.entry.fiber).not.toBe(ctx.fiber)
+    writeFileSync(join(home, 'memos-cloud.legacy.json'), JSON.stringify({ userId: 'legacy-user' }))
+    await prepareLegacyMigration(ctx)()
+    expect(fixture.config()).toMatchObject({ userId: 'legacy-user' })
+    expect(fixture.edit).toHaveBeenCalledOnce()
+  })
+
+  it('does not copy a legacy secret over a selected profile credential reference', async () => {
+    const fixture = setup({ apiKeyEnv: 'CURRENT_KEY', userId: 'current-user' })
+    writeFileSync(join(fixture.home, 'settings.yaml'), 'memos-cloud:\n  apiKey: old-key\n  userId: old-user\n  tags: [legacy]\n')
+    await prepareLegacyMigration(fixture.ctx)()
+    expect(fixture.config()).not.toHaveProperty('apiKey')
+    expect(fixture.config()).toMatchObject({ apiKeyEnv: 'CURRENT_KEY', userId: 'current-user', tags: ['legacy'] })
+  })
+
+  it('preserves settings reset or saved while migration waits for the profile lock', async () => {
+    const { ctx, home, row, edit } = setup({ apiKey: 'old-profile-key', apiKeyEnv: 'PROFILE_KEY', userId: 'profile-user' })
+    writeFileSync(join(home, 'memos-cloud.legacy.json'), JSON.stringify({
+      apiKey: 'legacy-key', apiKeyEnv: 'LEGACY_KEY', userId: 'legacy-user', recallEnabled: false, tags: ['legacy'],
+    }))
+    let persisted: unknown
+    edit.mockImplementationOnce(async (_entry, change) => {
+      row.override = { recallEnabled: true }
+      const inherited = { apiKeyEnv: 'MEMOS_API_KEY', recallEnabled: true }
+      persisted = change(inherited, inherited)
+    })
+    await prepareLegacyMigration(ctx)()
+    expect(persisted).toEqual({ apiKeyEnv: 'MEMOS_API_KEY', recallEnabled: true, tags: ['legacy'] })
+  })
+
+  it('does not write to a replacement plugin after waiting for the profile lock', async () => {
+    const fixture = setup()
+    const { ctx, home, dir, row, edit } = fixture
+    writeFileSync(join(home, 'settings.yaml'), 'memos-cloud:\n  userId: legacy-user\n')
+    edit.mockImplementationOnce(async (_entry, change) => {
+      row.entry.fiber = new Context().fiber
+      change({}, {})
+    })
+    await expect(prepareLegacyMigration(ctx)()).rejects.toThrow('changed during migration')
+    expect(existsSync(join(dir, 'memos-cloud.migration.json'))).toBe(false)
+    expectBackup(join(dir, 'memos-cloud.legacy.json'))
+  })
+
   it('migrates every profile after the host renames the stripped global document', async () => {
     const web = setup()
     const headless = setup({}, web.home, 'headless')
@@ -41,9 +95,9 @@ describe('Settings compatibility', () => {
     expect(web.config()).toMatchObject(legacy)
     expect(headless.config()).toMatchObject(legacy)
     expect(JSON.parse(readFileSync(join(web.home, 'memos-cloud.legacy.json'), 'utf8'))).toEqual(legacy)
-    expect(statSync(join(web.home, 'memos-cloud.legacy.json')).mode & 0o777).toBe(0o600)
+    expectBackup(join(web.home, 'memos-cloud.legacy.json'))
     for (const fixture of [web, headless]) {
-      expect(statSync(join(fixture.dir, 'memos-cloud.legacy.json')).mode & 0o777).toBe(0o600)
+      expectBackup(join(fixture.dir, 'memos-cloud.legacy.json'))
       expect(JSON.parse(readFileSync(join(fixture.dir, 'memos-cloud.migration.json'), 'utf8'))).toHaveProperty('digest')
       await prepareLegacyMigration(fixture.ctx)()
       expect(fixture.edit).toHaveBeenCalledOnce()
@@ -195,7 +249,7 @@ describe('Settings compatibility', () => {
     expect(parse(source)).toEqual({ other: { enabled: true } })
     await migrate()
     expect(fixture.config()).toMatchObject({ userId: 'profile-user', tags: ['old-tag'], recallEnabled: true })
-    expect(statSync(join(fixture.dir, 'memos-cloud.legacy.json')).mode & 0o777).toBe(0o600)
+    expectBackup(join(fixture.dir, 'memos-cloud.legacy.json'))
     await prepareLegacyMigration(fixture.ctx)()
     expect(fixture.edit).toHaveBeenCalledOnce()
   })

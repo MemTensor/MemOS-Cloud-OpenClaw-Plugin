@@ -180,7 +180,7 @@ try {
       { label: 'legacy-prior-profile', user: 'legacy-user', priorProfileLegacy: true },
       { label: 'imported-recovery', user: 'legacy-user', legacy: 'settings.yaml.imported' },
       { label: 'explicit-wins', user: 'profile-user', legacy: 'settings.yaml', explicit: true },
-      { label: 'invalid-legacy', invalid: true, legacy: 'settings.yaml' },
+      { label: 'invalid-legacy', user: 'profile-user', invalid: true, legacy: 'settings.yaml', explicit: true },
     ] : []),
   ]
   if (env.DSH_TEST_UPGRADE_FROM) {
@@ -279,20 +279,20 @@ try {
     writeFileSync(join(root, `${item.label}.stderr`), result.stderr)
     assert.equal(result.code, 0, result.stderr)
     assert.equal(current.serverError, undefined)
-    if (item.invalid) assert.equal(current.requests.length, 0, 'Failed migration must block memory requests')
-    else {
-      const searches = current.requests.filter(row => row.path.endsWith('/search/memory'))
-      const adds = current.requests.filter(row => row.path.endsWith('/add/message'))
-      assert.equal(searches.length, 1)
-      assert.equal(adds.length, 1)
-      assert.equal(searches[0].body.user_id, item.user)
-      assert.equal(adds[0].body.user_id, item.user)
-      assert.equal(current.modelSawRecall, true)
-      assert.equal(current.acknowledged, true, 'Write must complete before host exit')
-      assert.equal(current.disconnected, false, 'Host must not abort the pending write')
-      assert.deepEqual(adds[0].body.messages.map(message => message.role), ['user', 'assistant', 'tool', 'assistant'])
-      assert.ok(JSON.stringify(adds[0].body.messages).includes('TOOL-CONTENT-7391'))
-    }
+    // A failed legacy import must not disable a valid active profile.
+    if (item.invalid) assert.equal(existsSync(join(profileDir, 'memos-cloud.migration.json')), false)
+    const searches = current.requests.filter(row => row.path.endsWith('/search/memory'))
+    const adds = current.requests.filter(row => row.path.endsWith('/add/message'))
+    assert.equal(searches.length, 1)
+    assert.equal(adds.length, 1)
+    assert.equal(searches[0].body.user_id, item.user)
+    assert.equal(adds[0].body.user_id, item.user)
+    assert.equal(current.modelSawRecall, true)
+    assert.equal(current.acknowledged, true, 'Write must complete before host exit')
+    assert.equal(current.disconnected, false, 'Host must not abort the pending write')
+    assert.deepEqual(adds[0].body.messages.map(message => message.role), ['user', 'assistant', 'tool', 'assistant'])
+    assert.ok(JSON.stringify(adds[0].body.messages).includes('TOOL-CONTENT-7391'))
+    assert.ok(!JSON.stringify(adds[0].body.messages).includes('<memos-recall>'))
     if (modern) {
       const observed = JSON.parse(readFileSync(probe))
       assert.equal(observed.form, true, 'Settings must expose an editable form')

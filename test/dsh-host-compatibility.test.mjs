@@ -6,12 +6,15 @@ import test from 'node:test'
 import semver from 'semver'
 
 const manifest = JSON.parse(readFileSync(new URL('../packages/dsh/package.json', import.meta.url)))
-const certified = ['0.1.0-rc.6', '0.1.2-rc.1', '0.1.7-rc.2', '0.2.1-rc.2', '0.2.1-rc.4']
+const prereleases = [
+  '0.1.0-rc.6', '0.1.2-rc.1', '0.1.7-rc.2',
+  '0.2.0-rc.2', '0.2.1-rc.2', '0.2.1-rc.4', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.1',
+]
+const peers = Object.entries(manifest.peerDependencies).filter(([name]) => name.startsWith('@deepseek-ai/dsh-'))
 
-test('certified DSH releases satisfy both the host gate and standard SDK peer resolution', () => {
-  const peers = Object.entries(manifest.peerDependencies).filter(([name]) => name.startsWith('@deepseek-ai/dsh-'))
+test('known DSH prereleases satisfy both the host gate and standard SDK peer resolution', () => {
   assert.ok(peers.length > 0)
-  for (const version of certified) {
+  for (const version of prereleases) {
     assert.ok(semver.satisfies(version, manifest.engines.dsh, { includePrerelease: true }), `DSH must accept ${version}`)
     for (const [name, range] of peers) {
       assert.ok(semver.satisfies(version, range), `The package manager must accept ${name}@${version}`)
@@ -19,24 +22,23 @@ test('certified DSH releases satisfy both the host gate and standard SDK peer re
   }
 })
 
-test('both supported host series accept later releases without adding an exact-version exemption', () => {
-  const peers = Object.entries(manifest.peerDependencies).filter(([name]) => name.startsWith('@deepseek-ai/dsh-'))
-  for (const version of ['0.1.0', '0.1.8', '0.1.99', '0.2.0', '0.2.1', '0.2.2', '0.2.99']) {
+test('supported host series accept later releases without an exact-version exemption', () => {
+  for (const version of ['0.1.0', '0.1.8', '0.1.99', '0.2.0', '0.2.1', '0.2.2', '0.2.99', '0.3.0', '0.3.99']) {
     assert.ok(semver.satisfies(version, manifest.engines.dsh), version)
     for (const [name, range] of peers) assert.ok(semver.satisfies(version, range), `${name}@${version}`)
   }
   // DSH's gate (including its legacy peer fallback) opts into prerelease matching.
-  for (const version of ['0.1.7-rc.1', '0.1.8-rc.1', '0.2.0-alpha.1', '0.2.1-rc.3', '0.2.2-alpha.2']) {
+  for (const version of ['0.1.7-rc.1', '0.1.8-rc.1', '0.2.0-alpha.1', '0.2.1-rc.3', '0.2.2-alpha.2', '0.3.1-rc.1']) {
     assert.ok(semver.satisfies(version, manifest.engines.dsh, { includePrerelease: true }), version)
     for (const [name, range] of peers) assert.ok(semver.satisfies(version, range, { includePrerelease: true }), `${name}@${version}`)
   }
 })
 
 test('the supported series exclude older SDKs and the next breaking host series', () => {
-  for (const version of ['0.0.9', '0.1.0-rc.5', '0.3.0-alpha.1', '0.3.0', '1.0.0']) {
+  for (const version of ['0.0.9', '0.1.0-rc.5', '0.4.0-0', '0.4.0-alpha.1', '0.4.0', '1.0.0']) {
     assert.equal(semver.satisfies(version, manifest.engines.dsh, { includePrerelease: true }), false, version)
-    for (const [name, range] of Object.entries(manifest.peerDependencies)) {
-      if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(semver.satisfies(version, range, { includePrerelease: true }), false, `${name}@${version}`)
+    for (const [name, range] of peers) {
+      assert.equal(semver.satisfies(version, range, { includePrerelease: true }), false, `${name}@${version}`)
     }
   }
 })

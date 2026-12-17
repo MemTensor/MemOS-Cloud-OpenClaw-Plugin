@@ -24,6 +24,13 @@ const readPatches = async (): Promise<PatchOptions[]> => {
   return yaml.load(text) as PatchOptions[]
 }
 
+// Include now returns an ownership index alongside the composed entries.
+type Entries = Parameters<typeof applyEntryPatches>[0]
+const entriesOf = (result: Entries | { data: Entries }): Entries =>
+  Array.isArray(result) ? result : result.data
+const applyPatches = (...args: Parameters<typeof applyEntryPatches>): Entries =>
+  entriesOf(applyEntryPatches(...args))
+
 describe('MemOS bundle metadata', () => {
   it('inserts exactly one independent plugin row', async () => {
     expect(await readPatches()).toEqual([
@@ -40,7 +47,7 @@ describe('MemOS bundle metadata', () => {
     ]
     const before = structuredClone(base)
     const warnings: string[] = []
-    const bundled = applyEntryPatches(base, await readPatches(), (message) => warnings.push(message))
+    const bundled = applyPatches(base, await readPatches(), (message) => warnings.push(message))
 
     expect(warnings).toEqual([])
     expect(base).toEqual(before)
@@ -50,7 +57,7 @@ describe('MemOS bundle metadata', () => {
     ])
     expect(bundled.filter((entry) => entry.id === 'memos-cloud')).toHaveLength(1)
 
-    const profiled = applyEntryPatches(bundled, [{
+    const profiled = applyPatches(bundled, [{
       id: 'memos-cloud',
       config: { recallEnabled: false, filter: { app_id: 'profile' } },
     }], (message) => warnings.push(message))
@@ -59,7 +66,7 @@ describe('MemOS bundle metadata', () => {
       filter: { app_id: 'profile' },
     })
 
-    const withoutBundle = applyEntryPatches(base, undefined, (message) => warnings.push(message))
+    const withoutBundle = applyPatches(base, undefined, (message) => warnings.push(message))
     expect(withoutBundle).toEqual(before)
     expect(withoutBundle.some((entry) => entry.id === 'memos-cloud')).toBe(false)
   })
