@@ -93,7 +93,9 @@ MEMOS_USER_ID=your-stable-user-id
 
 为每位用户设置稳定且不同的 `MEMOS_USER_ID`，插件会使用同一个 ID 召回和写入该用户的记忆。不配置时默认使用 `deepseek-harness-user`。
 
-通过命令行启动 Web 时，启动目录下的 `.env` 比 `DSH_HOME/.env` 优先。修改环境变量后请重启对应应用。默认召回限于当前会话。若需跨会话或跨端召回，请在两端使用相同的账号和用户 ID，并在需要全局召回的 Profile 中设置 `recallGlobal: true`。配置的 Agent 和过滤条件仍会生效。
+通过命令行启动 Web 时，启动目录下的 `.env` 比 `DSH_HOME/.env` 优先。修改环境变量后请重启对应应用。
+
+默认开启全局召回。Web 和 Desktop 使用相同的 MemOS 账号和用户 ID 时，可跨会话、跨端召回记忆。配置的 Agent 和过滤条件仍会生效。
 
 在启用了凭据存储的 Profile（如新版 Web、SDK、ACP）中，也可以将 API Key 放在 **`~/.dsh/.credentials.yaml`** 的 `refs` 下。请添加到现有映射中，保留其他凭据和 `records`：
 
@@ -160,7 +162,7 @@ memos-cloud:
 - `includeSubagents`（默认：`false`；是否处理 `origin: subagent` 的 session）
 - `multiAgentMode`（默认：`false`；使用稳定的 DSH `agentPreset` 作为 `agent_id`，没有 preset 时回退到 `agentId`）
 - `queryPrefix`（默认：空；每次召回前附加到 query 的文本）
-- `recallGlobal`（默认：`false`；不传 `conversation_id`，在用户全部记忆中全局召回）
+- `recallGlobal`（默认 `true`）开启时，搜索请求省略 `conversation_id`。关闭时，搜索请求携带当前会话 ID，提高当前会话记忆的权重，仍可召回其他会话的相关记忆。
 - `memoryLimitNumber`（默认：`6`；事实记忆返回条数，`1..25`）
 - `preferenceLimitNumber`（默认：`6`；偏好记忆返回条数，`1..25`）
 - `includePreference`（默认：`true`；是否召回偏好记忆）

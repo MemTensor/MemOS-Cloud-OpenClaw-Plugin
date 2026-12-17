@@ -93,7 +93,9 @@ MEMOS_USER_ID=your-stable-user-id
 
 Use a stable, distinct `MEMOS_USER_ID` for each user's memories. The plugin uses this same ID for both recall and add. If it is omitted, the default is `deepseek-harness-user`.
 
-When you launch Web from a terminal, `.env` in the launch directory takes precedence over `DSH_HOME/.env`. Restart each affected app after editing environment variables. Recall defaults to the current conversation. To recall across sessions or apps, use the same account and user ID and set `recallGlobal: true` in each profile that should search across conversations. Agent and filter restrictions still apply.
+When you launch Web from a terminal, `.env` in the launch directory takes precedence over `DSH_HOME/.env`. Restart each affected app after editing environment variables.
+
+Global recall is enabled by default. Web and Desktop can recall memories across sessions and apps when they use the same MemOS account and user ID. Agent and filter restrictions still apply.
 
 In a profile with credential storage enabled (such as current Web, SDK, or ACP), you can store the API key in **`~/.dsh/.credentials.yaml`** under `refs`. Add it to the existing mapping and preserve other credentials and `records`:
 
@@ -160,7 +162,7 @@ Set `apiKeyEnv` to the credential name (default: `MEMOS_API_KEY`), used for both
 - `includeSubagents` (default: `false`; process sessions with `origin: subagent`)
 - `multiAgentMode` (default: `false`; use the stable DSH `agentPreset` as `agent_id`, falling back to `agentId` when no preset exists)
 - `queryPrefix` (default: empty; text prepended to every recall query)
-- `recallGlobal` (default: `false`; omit `conversation_id` and search the user's memories globally)
+- `recallGlobal` defaults to `true`. When enabled, search requests omit `conversation_id`. When disabled, they include the current conversation ID to give its memories more weight. Relevant memories from other conversations can still appear.
 - `memoryLimitNumber` (default: `6`; factual result limit, `1..25`)
 - `preferenceLimitNumber` (default: `6`; preference result limit, `1..25`)
 - `includePreference` (default: `true`; recall preference memories)

@@ -14,7 +14,7 @@ const messages: MemosMessage[] = [
 ]
 
 describe('search payloads', () => {
-  it('maps the normalized V1 search contract exactly', () => {
+  it('maps the V1 search contract with global recall by default', () => {
     const payload = buildSearchPayload({
       config: normalizeConfig({
         userId: 'shared-user',
@@ -29,7 +29,6 @@ describe('search payloads', () => {
     expect(payload).toEqual({
       user_id: 'shared-user',
       query: 'current question',
-      conversation_id: 'dsh:session-1',
       source: 'deepseek_harness_win',
       memory_limit_number: 6,
       include_preference: true,
@@ -41,6 +40,7 @@ describe('search payloads', () => {
       knowledgebase_ids: ['kb_1'],
     })
 
+    expect(payload).not.toHaveProperty('conversation_id')
     expect(payload).not.toHaveProperty('include_memory_view')
     expect(payload).not.toHaveProperty('context_format')
   })

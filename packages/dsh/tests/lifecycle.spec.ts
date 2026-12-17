@@ -258,9 +258,10 @@ describe('pre-step lifecycle', () => {
     expect(result.messages[1]).toBe(direct)
   })
 
-  it('passes the filter, knowledgebase and stable conversation mapping to the client', async () => {
+  it('passes the current conversation ID alongside filters when global recall is disabled', async () => {
     const harness = setup({
       userId: 'shared-user',
+      recallGlobal: false,
       agentId: 'coding-main',
       knowledgebaseIds: ['kb_1'],
       filter: { knowledgebase: { doc_type: 'api' } },
