@@ -20,7 +20,7 @@ A lifecycle bundle for [DeepSeek Harness](https://github.com/deepseek-ai/deepsee
 
 Web and Desktop use separate profiles. Install the plugin once in each app you use, then [configure your API key and user ID](#configuration). Installing into `web` leaves `desktop` unchanged.
 
-> Check [compatibility](#compatibility) before installing. The published plugin `0.1.2` excludes DSH `0.3.x` and can skip memory operations after a settings migration fails. If `@latest` still resolves to `0.1.2`, use a compatible [source build](#build-from-source) for these fixes.
+> Check [compatibility](#compatibility) before installing. DSH `0.4.x` rejects the published plugin `0.1.3` on install and skips it on startup. Update the plugin in place on each existing profile, using a compatible [source build](#build-from-source) if needed, then restart DSH.
 
 ### Install through the DSH interface
 
@@ -220,7 +220,7 @@ Because the preset selects `agent_id` per Session, do not also set a fixed `agen
 
 ## Compatibility
 
-- This source tree declares `engines.dsh` as `>=0.1.0-rc.6 <0.4.0-0` for DSH `0.1.x` (from `0.1.0-rc.6`), `0.2.x` and `0.3.x`. Each npm release retains its own range.
+- This source tree declares `engines.dsh` as `>=0.1.0-rc.6 <0.5.0-0` for DSH `0.1.x` (from `0.1.0-rc.6`), `0.2.x`, `0.3.x` and `0.4.x`. Each npm release retains its own range.
 - The CLI test matrix targets `0.1.7-rc.2`, `0.2.1-rc.2`, `0.2.1-rc.4`, `0.2.2-rc.5` and `0.3.0-rc.1`, with pnpm `11.9.0` and `12.11.2`. The workspace SDK baseline is `0.2.1-rc.2`. Legacy SDK checks include `0.1.0-rc.6` and `0.1.7-rc.2`.
 - The plugin accepts Node.js `^22.19.0 || >=24.0.0` for older hosts. Web must also meet its host's requirements. DSH `0.2.2-rc.5` requires Node.js ≥24.9.0 and `0.3.0-rc.1` requires `^24.22.3 || >=26.13.1`. Desktop supplies its own runtime.
 - MemOS Cloud API path — `/api/openmem/v1`.
