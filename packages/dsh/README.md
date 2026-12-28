@@ -220,9 +220,9 @@ Because the preset selects `agent_id` per Session, do not also set a fixed `agen
 
 ## Compatibility
 
-- This source tree declares `engines.dsh` as `>=0.1.0-rc.6 <0.4.0-0` for DSH `0.1.x` (from `0.1.0-rc.6`), `0.2.x` and `0.3.x`. Each npm release retains its own range.
-- The CLI test matrix targets `0.1.7-rc.2`, `0.2.1-rc.2`, `0.2.1-rc.4`, `0.2.2-rc.5` and `0.3.0-rc.1`, with pnpm `11.9.0` and `12.11.2`. The workspace SDK baseline is `0.2.1-rc.2`. Legacy SDK checks include `0.1.0-rc.6` and `0.1.7-rc.2`.
-- The plugin accepts Node.js `^22.19.0 || >=24.0.0` for older hosts. Web must also meet its host's requirements. DSH `0.2.2-rc.5` requires Node.js ≥24.9.0 and `0.3.0-rc.1` requires `^24.22.3 || >=26.13.1`. Desktop supplies its own runtime.
+- This source tree declares `engines.dsh` as `>=0.1.0-rc.6 <0.5.0-0` for DSH `0.1.x` (from `0.1.0-rc.6`), `0.2.x`, `0.3.x` and `0.4.x`. Each npm release retains its own range.
+- The CLI test matrix targets `0.1.7-rc.2`, `0.2.1-rc.2`, `0.2.1-rc.4`, `0.2.2-rc.5`, `0.3.0-rc.1` and `0.4.0-rc.1`, with pnpm `11.9.0` and `12.11.2`. The workspace SDK baseline is `0.2.1-rc.2`. Legacy SDK checks include `0.1.0-rc.6` and `0.1.7-rc.2`.
+- The plugin accepts Node.js `^22.19.0 || >=24.0.0` for older hosts. Web must also meet its host's requirements. DSH `0.2.2-rc.5` requires Node.js ≥24.9.0 and `0.3.0-rc.1` and `0.4.0-rc.1` require `^24.22.3 || >=26.13.1`. Desktop supplies its own runtime.
 - MemOS Cloud API path — `/api/openmem/v1`.
 
 A single plugin package supports these host series. New SDK features must retain compatibility with older hosts through adapters or capability checks. Changes to the supported range require a new release, an updated manifest and migration instructions. The matrix lists regression targets. New host releases within the range do not require individual exemptions.
