@@ -48,6 +48,7 @@ jobs:
           - 0.2.1-rc.4
           - 0.2.2-rc.5
           - 0.3.0-rc.1
+          - 0.4.0-rc.1
         pnpm:
           - "11.9.0"
           - "12.11.2"
@@ -68,11 +69,11 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          # Preserve Node 22 coverage for legacy hosts. DSH 0.3 needs Node 24.22.3+.
+          # Preserve Node 22 coverage for legacy hosts. DSH 0.3 and 0.4 need Node 24.22.3+.
           node-version: >-
             ${{ startsWith(matrix.runtime, '0.1.')
                 && '>=22.19.0 <23'
-                || startsWith(matrix.runtime, '0.3.')
+                || (startsWith(matrix.runtime, '0.3.') || startsWith(matrix.runtime, '0.4.'))
                 && '>=24.22.3 <25'
                 || '>=24.9.0 <25' }}
 
@@ -142,7 +143,7 @@ jobs:
           echo "DSH_TEST_PNPM_VERSION=${PROFILE_PNPM_VERSION}" >> "$GITHUB_ENV"
 
       - name: Install the old host and previous plugin for upgrade regressions
-        if: matrix.runtime == '0.2.1-rc.4' || matrix.runtime == '0.3.0-rc.1'
+        if: matrix.runtime == '0.2.1-rc.4' || matrix.runtime == '0.3.0-rc.1' || matrix.runtime == '0.4.0-rc.1'
         run: |
           npm install --prefix "${RUNNER_TEMP}/dsh-upgrade-runtime" --no-save --package-lock=false --ignore-scripts "@deepseek-ai/dsh@0.1.7-rc.2"
           npm pack @memtensor/memos-cloud-dsh-plugin@0.1.1 --ignore-scripts --pack-destination "${RUNNER_TEMP}"
@@ -155,7 +156,7 @@ jobs:
           pnpm exec node scripts/verify-package-artifacts.mjs --plugin dsh
 
       - name: Exercise two Web conversation turns per configuration
-        if: matrix.pnpm == '11.9.0' && (startsWith(matrix.runtime, '0.2.') || startsWith(matrix.runtime, '0.3.'))
+        if: matrix.pnpm == '11.9.0' && (startsWith(matrix.runtime, '0.2.') || startsWith(matrix.runtime, '0.3.') || startsWith(matrix.runtime, '0.4.'))
         run: |
           for scenario in fresh legacy broken; do
             node packages/dsh/scripts/profile-smoke.mjs web "$scenario"
