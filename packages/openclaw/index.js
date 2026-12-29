@@ -509,7 +509,20 @@ function reserveCapture(payload, rawMessages, ctx, runId) {
 function truncate(text, maxLen) {
   if (!text) return "";
   if (!maxLen) return text;
-  return text.length > maxLen ? `${text.slice(0, maxLen)}...` : text;
+  if (text.length > maxLen) {
+    let end = maxLen;
+    if (maxLen > 0) {
+      const boundary = Math.trunc(maxLen);
+      const before = text.charCodeAt(boundary - 1);
+      const after = text.charCodeAt(boundary);
+      // Do not split a UTF-16 surrogate pair at the existing limit.
+      if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) {
+        end = boundary - 1;
+      }
+    }
+    return `${text.slice(0, end)}...`;
+  }
+  return text;
 }
 
 function sleep(ms) {
