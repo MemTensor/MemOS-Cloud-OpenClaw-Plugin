@@ -597,3 +597,84 @@ test("a configured conversation id is not treated as a reliable OpenClaw session
     globalThis.fetch = originalFetch;
   }
 });
+
+test("agent_end does not split surrogate pairs at the default message limit", async () => {
+  const originalFetch = globalThis.fetch;
+  const writes = [];
+  globalThis.fetch = async (url, options) => {
+    if (url.endsWith("/add/message")) writes.push(JSON.parse(options.body));
+    return new Response(JSON.stringify({ data: {} }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  try {
+    const { handler, ctx } = createAgentEndHandler("agent:main:test:truncate-default", undefined, {
+      maxMessageChars: 20_000,
+      captureStrategy: "last_turn",
+      includeAssistant: true,
+      addEnabled: true,
+      throttleMs: 0,
+    });
+    const prefix = "a".repeat(19_999);
+    const pairAtLimit = "a".repeat(19_998) + "\ud83d\ude00";
+    const pairBeforeLimit = "a".repeat(19_997) + "\ud83d\ude00z";
+    await handler(turn([
+      { role: "user", content: prefix + "\ud83d\ude00tail" },
+      { role: "assistant", content: pairAtLimit + "tail" },
+      { role: "assistant", content: pairBeforeLimit + "tail" },
+      { role: "assistant", content: "a".repeat(20_000) },
+      { role: "assistant", content: "a".repeat(20_001) },
+      { role: "assistant", content: prefix + "\ud83d" + "tail" },
+    ]), ctx);
+
+    assert.equal(writes.length, 1);
+    assert.deepEqual(writes[0].messages.map((message) => message.content), [
+      prefix + "...",
+      pairAtLimit + "...",
+      pairBeforeLimit + "...",
+      "a".repeat(20_000),
+      "a".repeat(20_000) + "...",
+      prefix + "\ud83d...",
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("agent_end retains existing small and negative limit behavior", async () => {
+  const originalFetch = globalThis.fetch;
+  const writes = [];
+  globalThis.fetch = async (url, options) => {
+    if (url.endsWith("/add/message")) writes.push(JSON.parse(options.body));
+    return new Response(JSON.stringify({ data: {} }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  try {
+    const cases = [
+      { limit: 0, text: "ab\ud83d\ude00cd", expected: "ab\ud83d\ude00cd" },
+      { limit: -2, text: "abcdef", expected: "abcd..." },
+      { limit: 1, text: "abcdef", expected: "a..." },
+      { limit: 2, text: "abcdef", expected: "ab..." },
+      { limit: 3, text: "ab\ud83d\ude00cd", expected: "ab..." },
+      { limit: 3.7, text: "ab\ud83d\ude00cd", expected: "ab..." },
+    ];
+    for (const [index, item] of cases.entries()) {
+      const { handler, ctx } = createAgentEndHandler(`agent:main:test:truncate-${index}`, undefined, {
+        maxMessageChars: item.limit,
+        captureStrategy: "last_turn",
+        addEnabled: true,
+        throttleMs: 0,
+      });
+      await handler(turn([{ role: "user", content: item.text }]), ctx);
+      assert.equal(writes.length, index + 1);
+      assert.equal(writes[index].messages[0].content, item.expected);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
